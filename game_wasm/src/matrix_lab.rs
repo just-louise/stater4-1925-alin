@@ -123,18 +123,97 @@ impl Matrix {
         Some(Matrix::new(n, n, data))
     }
     pub fn rank_and_nullity(&self) -> (usize, usize) {
-        todo!("Tentukan rank dan dimensi kernel.")
+        let (_, pivots) = rref_augmented(self, None);
+        let rank = pivots.len();
+        (rank, self.cols - rank)
     }
 }
 
-pub fn solve_spl_non_homogen(_a: &Matrix, _b: &[f64]) -> NonHomogenSolution {
-    todo!("Bedakan solusi unik, tak hingga, dan sistem tidak konsisten.")
+fn rref_augmented(a: &Matrix, rhs: Option<&[f64]>) -> (Vec<Vec<f64>>, Vec<usize>) {
+    let extra = usize::from(rhs.is_some());
+    let mut aug: Vec<Vec<f64>> = (0..a.rows)
+        .map(|r| {
+            let mut row = Vec::with_capacity(a.cols + extra);
+            for c in 0..a.cols {
+                row.push(a.get(r, c));
+            }
+            if let Some(b) = rhs {
+                row.push(b[r]);
+            }
+            row
+        })
+        .collect();
+
+    let mut pivots = Vec::new();
+    let mut row = 0;
+    for col in 0..a.cols {
+        if row >= a.rows {
+            break;
+        }
+        let (pivot_row, max_val) = (row..a.rows)
+            .map(|r| (r, aug[r][col].abs()))
+            .max_by(|x, y| x.1.total_cmp(&y.1))
+            .unwrap();
+        if max_val <= EPS {
+            continue;
+        }
+        aug.swap(row, pivot_row);
+        let scale = aug[row][col];
+        for c in col..a.cols + extra {
+            aug[row][c] /= scale;
+        }
+        for r in 0..a.rows {
+            if r != row && aug[r][col].abs() > EPS {
+                let factor = aug[r][col];
+                for c in col..a.cols + extra {
+                    aug[r][c] -= factor * aug[row][c];
+                }
+            }
+        }
+        pivots.push(col);
+        row += 1;
+    }
+    (aug, pivots)
 }
-pub fn solve_spl_homogen(_a: &Matrix) -> HomogenSolution {
-    todo!("Jika ada variabel bebas, kembalikan satu vektor kernel bukan nol.")
+
+pub fn solve_spl_non_homogen(a: &Matrix, b: &[f64]) -> NonHomogenSolution {
+    assert_eq!(a.rows, b.len());
+    let (aug, pivots) = rref_augmented(a, Some(b));
+    let rank = pivots.len();
+    for r in rank..a.rows {
+        if aug[r][a.cols].abs() > EPS {
+            return NonHomogenSolution::Inconsistent;
+        }
+    }
+    if rank < a.cols {
+        return NonHomogenSolution::Infinite;
+    }
+    let mut x = vec![0.0; a.cols];
+    for (i, &pcol) in pivots.iter().enumerate() {
+        x[pcol] = aug[i][a.cols];
+    }
+    NonHomogenSolution::Unique(x)
 }
-pub fn cross_product_3d(_a: [f64; 3], _b: [f64; 3]) -> [f64; 3] {
-    todo!("Hitung hasil kali silang dengan kaidah tangan kanan.")
+
+pub fn solve_spl_homogen(a: &Matrix) -> HomogenSolution {
+    let (aug, pivots) = rref_augmented(a, None);
+    let Some(free_col) = (0..a.cols).find(|c| !pivots.contains(c)) else {
+        return HomogenSolution::TrivialOnly;
+    };
+    let mut v = vec![0.0; a.cols];
+    v[free_col] = 1.0;
+    for (r, &pcol) in pivots.iter().enumerate() {
+        v[pcol] = -aug[r][free_col];
+    }
+    HomogenSolution::NonTrivial(v)
+}
+
+pub fn cross_product_3d(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 #[cfg(test)]
